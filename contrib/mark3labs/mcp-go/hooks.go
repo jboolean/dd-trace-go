@@ -26,24 +26,11 @@ func init() {
 
 // Hooks provides Datadog tracing for MCP servers.
 type Hooks struct {
-	sessionCache *ttlcache.Cache[string, *llmobs.WorkflowSpan]
-	toolCache    *ttlcache.Cache[any, *llmobs.ToolSpan]
+	toolCache *ttlcache.Cache[any, *llmobs.ToolSpan]
 }
 
-// NewHooks creates hooks for tracing MCP sessions and tool calls.
+// NewHooks creates hooks for tracing MCP tool calls.
 func NewHooks() *Hooks {
-	sessionCache := ttlcache.New[string, *llmobs.WorkflowSpan](
-		ttlcache.WithTTL[string, *llmobs.WorkflowSpan](2 * time.Hour),
-	)
-	sessionCache.OnEviction(func(ctx context.Context, reason ttlcache.EvictionReason, item *ttlcache.Item[string, *llmobs.WorkflowSpan]) {
-		if span := item.Value(); span != nil {
-			if reason == ttlcache.EvictionReasonExpired {
-				span.Finish()
-			}
-		}
-	})
-	go sessionCache.Start()
-
 	toolCache := ttlcache.New[any, *llmobs.ToolSpan](
 		ttlcache.WithTTL[any, *llmobs.ToolSpan](5 * time.Minute),
 	)
@@ -57,17 +44,12 @@ func NewHooks() *Hooks {
 	go toolCache.Start()
 
 	return &Hooks{
-		sessionCache: sessionCache,
-		toolCache:    toolCache,
+		toolCache: toolCache,
 	}
 }
 
 // AddHooks adds Datadog tracing hooks to an existing server.Hooks object.
 func (h *Hooks) AddHooks(hooks *server.Hooks) {
-	// Add session lifecycle hooks
-	hooks.AddOnRegisterSession(h.onRegisterSession)
-	hooks.AddOnUnregisterSession(h.onUnregisterSession)
-
 	// Add tool call hooks
 	hooks.AddBeforeCallTool(h.onBeforeCallTool)
 	hooks.AddAfterCallTool(h.onAfterCallTool)
@@ -76,30 +58,9 @@ func (h *Hooks) AddHooks(hooks *server.Hooks) {
 	hooks.AddOnError(h.onError)
 }
 
-// onRegisterSession is called when a new session is registered.
-func (h *Hooks) onRegisterSession(ctx context.Context, session server.ClientSession) {
-	sessionID := session.SessionID()
-	span, _ := llmobs.StartWorkflowSpan(ctx, sessionID)
-	h.sessionCache.Set(sessionID, span, ttlcache.DefaultTTL)
-}
-
-// onUnregisterSession is called when a session is unregistered.
-func (h *Hooks) onUnregisterSession(ctx context.Context, session server.ClientSession) {
-	sessionID := session.SessionID()
-	if item := h.sessionCache.Get(sessionID); item != nil {
-		span := item.Value()
-		if span != nil {
-			span.Finish()
-		}
-		h.sessionCache.Delete(sessionID)
-	}
-}
-
 // onBeforeCallTool is called before a tool is executed.
 func (h *Hooks) onBeforeCallTool(ctx context.Context, id any, request *mcp.CallToolRequest) {
-
 	toolSpan, _ := llmobs.StartToolSpan(ctx, request.Params.Name)
-
 	h.toolCache.Set(id, toolSpan, ttlcache.DefaultTTL)
 }
 
@@ -142,6 +103,5 @@ func (h *Hooks) onError(ctx context.Context, id any, method mcp.MCPMethod, messa
 
 // Stop stops the background cleanup goroutines.
 func (h *Hooks) Stop() {
-	h.sessionCache.Stop()
 	h.toolCache.Stop()
 }

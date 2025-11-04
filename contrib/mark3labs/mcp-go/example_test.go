@@ -28,3 +28,4 @@ func Example() {
 	//     server.WithHooks(hooks))
 	_ = hooks
 }
+

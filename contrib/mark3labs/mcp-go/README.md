@@ -34,4 +34,3 @@ func main() {
 
 The integration automatically traces:
 - **Tool calls**: Creates LLMObs tool spans with input/output annotation for all tool invocations
-- **Sessions**: Tracks session lifecycle with automatic span cleanup via TTL cache
